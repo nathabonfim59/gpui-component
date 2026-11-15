@@ -88,6 +88,8 @@ where
             window.use_keyed_state(self.id.clone(), cx, |_, _| DropdownMenuState::default());
 
         Popover::new(SharedString::from(format!("popover:{}", self.id)))
+            // A dropdown's trigger is a button: a focused one opens on Enter or Space.
+            .open_on_key(true)
             .appearance(false)
             .overlay_closable(false)
             .trigger(self.trigger)

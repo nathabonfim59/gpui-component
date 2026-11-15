@@ -1,8 +1,9 @@
 use gpui::{
-    Anchor, AnyElement, App, Bounds, Context, Deferred, DismissEvent, Div, ElementId,
-    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement, Pixels, Point, Render, RenderOnce, Stateful, StyleRefinement,
-    Styled, Subscription, Window, anchored, deferred, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyElement, App, Bounds, Context, Deferred, DismissEvent, Div, ElementId, EventEmitter,
+    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
+    KeyUpEvent, Keystroke, MouseButton, ParentElement, Pixels, Point, Render, RenderOnce, Stateful,
+    StyleRefinement, Styled, Subscription, Window, anchored, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -13,6 +14,30 @@ use crate::{
 const CONTEXT: &str = "Popover";
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", Cancel, Some(CONTEXT))])
+}
+
+/// The two keys that activate a focused button, which is how GPUI's own keyboard click reads them
+/// (on key up, without modifiers). A trigger that opts in to [`Popover::open_on_key`] opens on these.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ActivationKey {
+    Enter,
+    Space,
+}
+
+impl ActivationKey {
+    /// The key alone, whatever the modifiers: used to recognise the release that ends a press.
+    fn of(keystroke: &Keystroke) -> Option<Self> {
+        match keystroke.key.as_str() {
+            "enter" => Some(Self::Enter),
+            "space" => Some(Self::Space),
+            _ => None,
+        }
+    }
+
+    /// The key as an activation: only without modifiers (a modified Enter or Space is something else).
+    fn unmodified(keystroke: &Keystroke) -> Option<Self> {
+        Self::of(keystroke).filter(|_| !keystroke.modifiers.modified())
+    }
 }
 
 /// A popover element that can be triggered by a button or any other element.
@@ -39,6 +64,9 @@ pub struct Popover {
     appearance: bool,
     overlay_closable: bool,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+    /// Open on Enter / Space released over a focused trigger. Off unless a caller whose trigger is a
+    /// button asks for it (`DropdownMenu`); a generic popover's trigger can be anything.
+    open_on_key: bool,
 }
 
 impl Popover {
@@ -59,7 +87,15 @@ impl Popover {
             default_open: false,
             open: None,
             on_open_change: None,
+            open_on_key: false,
         }
+    }
+
+    /// Let a focused trigger open the popover from the keyboard: Enter or Space, no modifiers, opens
+    /// on release, as GPUI's own keyboard click does. Default off; mouse behavior is never changed.
+    pub(crate) fn open_on_key(mut self, on: bool) -> Self {
+        self.open_on_key = on;
+        self
     }
 
     /// Set the anchor corner of the popover, default is `Anchor::TopLeft`.
@@ -212,6 +248,8 @@ pub struct PopoverState {
     trigger_bounds_captured: bool,
     open: bool,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
+    /// The activation key pressed over the closed trigger and not yet released (see `open_on_key`).
+    key_armed: Option<ActivationKey>,
 
     _dismiss_subscription: Option<Subscription>,
 }
@@ -226,6 +264,7 @@ impl PopoverState {
             trigger_bounds_captured: false,
             open: default_open,
             on_open_change: None,
+            key_armed: None,
             _dismiss_subscription: None,
         }
     }
@@ -411,6 +450,53 @@ impl RenderOnce for Popover {
                     });
                     cx.notify(parent_view_id);
                 }
+            })
+            .when(self.open_on_key, |el| {
+                el.on_key_down({
+                    let state = state.clone();
+                    move |event: &KeyDownEvent, window, cx| {
+                        let prevented = window.default_prevented();
+                        state.update(cx, |state, _| {
+                            // While the popover is open its content owns the keys (Enter confirms an
+                            // item): nothing may stay armed, or the release that follows a confirm
+                            // would reopen it. Something that already took the key is not ours either.
+                            if state.open || prevented {
+                                state.key_armed = None;
+                                return;
+                            }
+                            match ActivationKey::unmodified(&event.keystroke) {
+                                // A first press arms. A repeat of a key already armed keeps it, and a
+                                // repeat never arms: holding the key opens once, on release.
+                                Some(key) if !event.is_held => state.key_armed = Some(key),
+                                Some(_) => {}
+                                // Any other key, or a modified Enter or Space, cancels.
+                                None => state.key_armed = None,
+                            }
+                        });
+                    }
+                })
+                .on_key_up({
+                    let state = state.clone();
+                    move |event: &KeyUpEvent, window, cx| {
+                        // Releasing Enter or Space ends the press, modified or not.
+                        let Some(released) = ActivationKey::of(&event.keystroke) else {
+                            return;
+                        };
+                        let opens = state.update(cx, |state, _| {
+                            let armed = state.key_armed.take();
+                            armed == Some(released)
+                                && !state.open
+                                && ActivationKey::unmodified(&event.keystroke).is_some()
+                        });
+                        if opens && !window.default_prevented() {
+                            // `show` is the idempotent opener: it saves the trigger as the element to
+                            // give focus back to and moves focus into the popover, as a press does.
+                            state.update(cx, |state, cx| state.show(window, cx));
+                            cx.notify(parent_view_id);
+                            cx.stop_propagation();
+                        }
+                    }
+                })
             })
             .on_prepaint({
                 let state = state.clone();
