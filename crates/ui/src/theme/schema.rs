@@ -68,6 +68,12 @@ pub struct ThemeConfig {
     /// Set shadows in the theme, for example the Input and Button, default is true.
     #[serde(rename = "shadow")]
     pub shadow: Option<bool>,
+    /// The gap, in pixels, between a focused Button and its focus ring. Default
+    /// is 0, the ring touching the control. A negative or non-finite value is
+    /// treated as 0. Unlike `radius`, a theme that leaves it out resets it to 0
+    /// rather than keeping the previous theme's value.
+    #[serde(rename = "focus.ring_offset")]
+    pub focus_ring_offset: Option<f32>,
 
     /// The colors of the theme.
     pub colors: ThemeConfigColors,
@@ -945,6 +951,14 @@ impl Theme {
         if let Some(shadow) = config.shadow {
             self.shadow = shadow;
         }
+        // Always assigned, never inherited: a theme that sets no offset must not
+        // keep the previous theme's gap. Only a finite, non-negative value is
+        // taken; anything else is the stock 0.
+        self.focus_ring_offset = config
+            .focus_ring_offset
+            .filter(|offset| offset.is_finite() && *offset >= 0.)
+            .map(px)
+            .unwrap_or(px(0.));
 
         self.tokens = self.colors.apply_config(&config, &default_colors);
         self.mode = config.mode;

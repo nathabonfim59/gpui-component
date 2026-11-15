@@ -70,6 +70,15 @@ pub struct Theme {
     /// Radius for the large elements, e.g.: Dialog, Notification border radius.
     pub radius_lg: Pixels,
     pub shadow: bool,
+    /// Gap between a focused [`Button`](crate::button::Button) and its focus
+    /// ring, default 0 (the ring touches the control, as it always has).
+    ///
+    /// With a gap the surface behind the control shows through it, so the ring
+    /// only has to contrast with that surface. Read it through
+    /// [`Theme::focus_ring_offset`], which treats a negative or non-finite
+    /// value as 0.
+    #[serde(default)]
+    pub focus_ring_offset: Pixels,
     pub transparent: Hsla,
     /// Show the scrollbar mode, default: Scrolling
     pub scrollbar_show: ScrollbarShow,
@@ -182,6 +191,21 @@ impl Theme {
         }
     }
 
+    /// Get the gap between a focused control and its focus ring.
+    ///
+    /// Returns `focus_ring_offset` when it is finite and not negative, and 0
+    /// (the stock ring, touching the control) otherwise, so a bad value can
+    /// never reach layout.
+    #[inline]
+    pub fn focus_ring_offset(&self) -> Pixels {
+        let offset = self.focus_ring_offset.as_f32();
+        if offset.is_finite() && offset >= 0. {
+            px(offset)
+        } else {
+            px(0.)
+        }
+    }
+
     /// Get the color of the keyboard focus ring.
     ///
     /// Returns `focus_ring` when the theme sets one, otherwise the stock ring:
@@ -233,6 +257,7 @@ impl From<&ThemeColor> for Theme {
             radius: px(6.),
             radius_lg: px(8.),
             shadow: true,
+            focus_ring_offset: px(0.),
             scrollbar_show: ScrollbarShow::default(),
             notification: NotificationSettings::default(),
             tile_grid_size: px(8.),

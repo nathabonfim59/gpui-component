@@ -79,6 +79,11 @@
           "type": ["boolean", "null"],
           "default": true
         },
+        "focus.ring_offset": {
+          "description": "The gap, in pixels, between a focused Button and its focus ring. Default is 0, the ring touching the control. A negative or non-finite value is treated as 0. Unlike `radius`, a theme that leaves it out resets it to 0 rather than keeping the previous theme's value.",
+          "type": ["number", "null"],
+          "default": 0
+        },
         "colors": {
           "description": "The colors of the theme.",
           "$ref": "#/$defs/ThemeConfigColors",
