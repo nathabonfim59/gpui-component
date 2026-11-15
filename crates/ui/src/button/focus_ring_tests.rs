@@ -1378,3 +1378,201 @@ fn checkbox_and_radio_rings_keep_their_edges_and_become_concentric() {
         assert_eq!(geometry(&after), geometry(&ring), "{name}: theme offset");
     }
 }
+
+// ---------------------------------------------------------------------------
+// `Button::no_focus_ring`: the opt-out is default-preserving. Without the call the
+// ring is drawn exactly as before; with it, a focused button draws no ring and
+// nothing else about the frame changes.
+// ---------------------------------------------------------------------------
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gpui::prelude::FluentBuilder as _;
+
+use crate::menu::DropdownMenu as _;
+
+const OPT_OUT_VARIANTS: [(&str, fn(Button) -> Button); 6] = [
+    ("default", |b| b.no_focus_ring()),
+    ("primary", |b| b.primary().no_focus_ring()),
+    ("secondary", |b| b.secondary().no_focus_ring()),
+    ("danger", |b| b.danger().no_focus_ring()),
+    ("ghost", |b| b.ghost().no_focus_ring()),
+    ("selected", |b| b.selected(true).no_focus_ring()),
+];
+
+/// Every painted quad of a frame, as text: bounds, fills, border, radii and widths.
+fn painted(quads: &[Quad]) -> Vec<String> {
+    quads.iter().map(paint).collect()
+}
+
+/// Root view for the live-switch tests: one `Button` whose opt-out is read from a flag on
+/// every frame, optionally behind a dropdown menu (the shape of an always-enabled
+/// chevron). Switching the flag never touches the window's focus.
+struct OptOutHost {
+    opt_out: Arc<AtomicBool>,
+    menu: bool,
+}
+
+impl Render for OptOutHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let button = Button::new(BUTTON_ID)
+            .w(px(96.))
+            .h(px(32.))
+            .when(self.opt_out.load(Ordering::SeqCst), |b| b.no_focus_ring());
+        let host = div().p(px(20.));
+        if self.menu {
+            host.child(button.dropdown_menu(|menu, _, _| menu))
+        } else {
+            host.child(button)
+        }
+    }
+}
+
+fn opt_out_host(opt_out: bool, menu: bool) -> (Harness, Arc<AtomicBool>) {
+    let flag = Arc::new(AtomicBool::new(opt_out));
+    let harness = Harness::open(OptOutHost {
+        opt_out: flag.clone(),
+        menu,
+    });
+    (harness, flag)
+}
+
+#[test]
+fn default_button_still_draws_the_ring_and_no_focus_ring_draws_none() {
+    for ((name, stock), (_, opted)) in VARIANTS.into_iter().zip(OPT_OUT_VARIANTS) {
+        let mut default = Harness::new(stock);
+        default.focus();
+        let default_focused = default.draw();
+        assert_eq!(
+            default.ring_quads(&default_focused).len(),
+            1,
+            "{name}: a button that never called no_focus_ring lost its ring"
+        );
+
+        let mut opt_out = Harness::new(opted);
+        let opt_out_unfocused = opt_out.draw();
+        assert!(
+            opt_out.ring_quads(&opt_out_unfocused).is_empty(),
+            "{name}: ring drawn before focus"
+        );
+        opt_out.focus();
+        assert!(
+            opt_out.has_focus(),
+            "{name}: the opt-out button must still take focus"
+        );
+        let opt_out_focused = opt_out.draw();
+        assert!(
+            opt_out.ring_quads(&opt_out_focused).is_empty(),
+            "{name}: no_focus_ring still drew a ring: {opt_out_focused:#?}"
+        );
+        // Nothing but the ring is different: the opt-out frame is the default
+        // frame with the ring quad removed, and focus changes nothing else.
+        assert_eq!(
+            painted(&opt_out_focused),
+            painted(&default.non_ring(&default_focused)),
+            "{name}: no_focus_ring changed more than the ring"
+        );
+        assert_eq!(
+            painted(&opt_out_focused),
+            painted(&opt_out_unfocused),
+            "{name}: focus alone changed the opt-out button's paint"
+        );
+    }
+}
+
+#[test]
+fn no_focus_ring_ignores_the_theme_ring_color_and_offset() {
+    for (color, offset) in [
+        (None, 0.),
+        (Some(override_color()), 0.),
+        (Some(override_color()), 2.),
+    ] {
+        let mut default = Harness::new(|b| b);
+        let mut opt_out = Harness::new(|b| b.no_focus_ring());
+        for harness in [&mut default, &mut opt_out] {
+            harness.update_theme(|theme| {
+                theme.focus_ring = color;
+                theme.focus_ring_offset = px(offset);
+            });
+            harness.focus();
+        }
+        let default_quads = default.draw();
+        assert_eq!(
+            default.ring_quads(&default_quads).len(),
+            1,
+            "offset {offset}: the default button lost its ring"
+        );
+        let opt_out_quads = opt_out.draw();
+        assert!(
+            opt_out.ring_quads(&opt_out_quads).is_empty(),
+            "offset {offset}: no_focus_ring drew a ring"
+        );
+    }
+}
+
+#[test]
+fn switching_the_opt_out_while_focused_adds_and_removes_only_the_ring() {
+    for menu in [false, true] {
+        let (mut harness, flag) = opt_out_host(false, menu);
+        harness.focus();
+        let with_ring = harness.draw();
+        assert_eq!(
+            harness.ring_quads(&with_ring).len(),
+            1,
+            "menu={menu}: the default button has no ring when focused"
+        );
+
+        flag.store(true, Ordering::SeqCst);
+        let without_ring = harness.draw();
+        assert!(
+            harness.has_focus(),
+            "menu={menu}: focus moved with the opt-out"
+        );
+        assert!(
+            harness.ring_quads(&without_ring).is_empty(),
+            "menu={menu}: the ring survived the opt-out while focused"
+        );
+        assert_eq!(
+            painted(&without_ring),
+            painted(&harness.non_ring(&with_ring)),
+            "menu={menu}: the opt-out changed more than the ring"
+        );
+
+        flag.store(false, Ordering::SeqCst);
+        let back = harness.draw();
+        assert!(
+            harness.has_focus(),
+            "menu={menu}: focus lost when the ring came back"
+        );
+        assert_eq!(
+            painted(&back),
+            painted(&with_ring),
+            "menu={menu}: the ring did not come back identically"
+        );
+    }
+}
+
+#[test]
+fn opt_out_from_the_start_then_cleared_while_focused_draws_the_ring() {
+    for menu in [false, true] {
+        let (mut harness, flag) = opt_out_host(true, menu);
+        harness.focus();
+        let opted = harness.draw();
+        assert!(
+            harness.ring_quads(&opted).is_empty(),
+            "menu={menu}: a button built with the opt-out drew a ring"
+        );
+        flag.store(false, Ordering::SeqCst);
+        let default = harness.draw();
+        assert_eq!(
+            harness.ring_quads(&default).len(),
+            1,
+            "menu={menu}: clearing the opt-out did not restore the ring"
+        );
+        assert_eq!(
+            painted(&harness.non_ring(&default)),
+            painted(&opted),
+            "menu={menu}: restoring the ring changed something else"
+        );
+    }
+}

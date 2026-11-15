@@ -210,6 +210,9 @@ pub struct Button {
 
     tab_index: isize,
     tab_stop: bool,
+    /// Whether the keyboard focus ring is drawn when the button is focused.
+    /// `true` unless [`Button::no_focus_ring`] was called.
+    draw_focus_ring: bool,
     /// What assistive technology announces, when neither the label nor the
     /// tooltip says it — an icon button with no tooltip, say.
     accessible_label: Option<SharedString>,
@@ -258,6 +261,7 @@ impl Button {
             dropdown_caret: false,
             tab_index: 0,
             tab_stop: true,
+            draw_focus_ring: true,
         }
     }
 
@@ -395,6 +399,17 @@ impl Button {
         self
     }
 
+    /// Do not draw the keyboard focus ring around this button when it is
+    /// focused, for a host that draws its own focus indication.
+    ///
+    /// Only the ring goes: the button stays a tab stop, takes focus, and
+    /// activates and opens a menu as before. Without this call the ring is
+    /// drawn exactly as it always was.
+    pub fn no_focus_ring(mut self) -> Self {
+        self.draw_focus_ring = false;
+        self
+    }
+
     /// Set to show a dropdown caret icon at the end of the button.
     pub fn dropdown_caret(mut self, dropdown_caret: bool) -> Self {
         self.dropdown_caret = dropdown_caret;
@@ -467,6 +482,7 @@ impl RenderOnce for Button {
         let style: ButtonVariant = self.variant;
         let clickable = self.clickable();
         let is_disabled = self.disabled;
+        let draw_focus_ring = self.draw_focus_ring;
         let hoverable = self.hoverable();
         let normal_style = style.normal(self.outline, cx);
         let icon_size = match self.size {
@@ -690,7 +706,9 @@ impl RenderOnce for Button {
                     this
                 }
             })
-            .focus_ring(is_focused, cx.theme().focus_ring_offset(), window, cx)
+            .when(draw_focus_ring, |this| {
+                this.focus_ring(is_focused, cx.theme().focus_ring_offset(), window, cx)
+            })
     }
 }
 
