@@ -317,6 +317,10 @@
           "description": "Used for focus ring.",
           "type": ["string", "null"]
         },
+        "focus.ring": {
+          "description": "Color of the keyboard focus ring, alpha included. When unset the ring is drawn with `ring` at 20% alpha.",
+          "type": ["string", "null"]
+        },
         "scrollbar.background": {
           "description": "Scrollbar background color.",
           "type": ["string", "null"]

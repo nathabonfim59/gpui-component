@@ -2,6 +2,8 @@ mod button;
 mod button_group;
 mod button_icon;
 mod dropdown_button;
+#[cfg(test)]
+mod focus_ring_tests;
 mod toggle;
 
 pub use button::*;

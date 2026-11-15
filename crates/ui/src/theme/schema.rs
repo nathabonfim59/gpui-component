@@ -313,6 +313,10 @@ pub struct ThemeConfigColors {
     /// Used for focus ring.
     #[serde(rename = "ring")]
     pub ring: Option<SharedString>,
+    /// Color of the keyboard focus ring, alpha included. When unset the ring
+    /// is drawn with `ring` at 20% alpha.
+    #[serde(rename = "focus.ring")]
+    pub focus_ring: Option<SharedString>,
     /// Scrollbar background color.
     #[serde(rename = "scrollbar.background")]
     pub scrollbar: Option<SharedString>,
@@ -806,6 +810,12 @@ impl ThemeColor {
         apply_color!(popover_foreground, fallback = self.foreground);
         apply_background_color!(progress_bar, fallback = tokens.primary);
         apply_color!(ring, fallback = self.blue);
+        // Unset keeps the stock ring (`Theme::focus_ring_color`). Always reset
+        // so a theme switch never inherits the previous theme's ring.
+        self.focus_ring = colors
+            .focus_ring
+            .as_deref()
+            .and_then(|value| try_parse_color(value).ok());
         apply_background_color!(scrollbar, fallback = tokens.background);
         apply_background_color!(scrollbar_thumb, fallback = tokens.accent);
         apply_background_color!(scrollbar_thumb_hover, fallback = tokens.scrollbar_thumb);

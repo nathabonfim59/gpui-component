@@ -211,6 +211,14 @@ pub struct ThemeColor {
     pub progress_bar: Hsla,
     /// Used for focus ring.
     pub ring: Hsla,
+    /// Optional color for the keyboard focus ring drawn around focused controls,
+    /// e.g. [`Button`](crate::button::Button).
+    ///
+    /// `None` keeps the stock ring: `ring` at 20% alpha. Set it to supply the
+    /// exact color, alpha included, so the ring can reach a stronger contrast
+    /// than the stock one. Read it through [`Theme::focus_ring_color`](crate::Theme::focus_ring_color).
+    #[serde(default)]
+    pub focus_ring: Option<Hsla>,
     /// Scrollbar background color.
     pub scrollbar: Hsla,
     /// Scrollbar thumb background color.

@@ -182,6 +182,15 @@ impl Theme {
         }
     }
 
+    /// Get the color of the keyboard focus ring.
+    ///
+    /// Returns `focus_ring` when the theme sets one, otherwise the stock ring:
+    /// `ring` at 20% alpha.
+    #[inline]
+    pub fn focus_ring_color(&self) -> Hsla {
+        self.focus_ring.unwrap_or_else(|| self.ring.alpha(0.2))
+    }
+
     /// Get the input background color.
     ///
     /// For dark, use a transparent color mixed with the input border: `cx.theme().input`,
