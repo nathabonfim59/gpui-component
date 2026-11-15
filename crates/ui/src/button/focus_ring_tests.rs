@@ -14,15 +14,17 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, AppContext as _, Context, DevicePixels, HeadlessAppContext, Hsla, IntoElement,
-    NoopTextSystem, ParentElement as _, PlatformAtlas, PlatformHeadlessRenderer, Quad, Render,
-    Scene, Size, Styled as _, Window, div, hsla, px, size,
+    AnyWindowHandle, AppContext as _, Context, Corners, DevicePixels, HeadlessAppContext, Hsla,
+    IntoElement, NoopTextSystem, ParentElement as _, PlatformAtlas, PlatformHeadlessRenderer, Quad,
+    Render, ScaledPixels, Scene, Size, Styled as _, Window, div, hsla, px, size,
 };
 use schemars::schema_for;
 
 use crate::{
     ActiveTheme as _, Disableable as _, Selectable as _, Theme, ThemeConfig, ThemeMode,
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonRounded, ButtonVariants as _},
+    checkbox::Checkbox,
+    radio::Radio,
 };
 
 const BUTTON_ID: &str = "focus-ring-button";
@@ -99,6 +101,53 @@ impl Render for RingHost {
     }
 }
 
+/// Which label-row control a [`ControlHost`] mounts.
+#[derive(Clone, Copy)]
+enum Control {
+    Checkbox,
+    Radio,
+}
+
+/// Padding of the host around its control, and the fixed size the control's root
+/// is given. The root of a `Checkbox` or `Radio` paints no quad of its own, so its
+/// mounted bounds are the host padding plus this configured size.
+const CONTROL_PAD: f32 = 20.;
+const CONTROL_W: f32 = 120.;
+const CONTROL_H: f32 = 32.;
+
+/// An opaque fill nothing else in the fixtures uses, given to the root of the
+/// control under test through the ordinary `Styled::bg`. The root then paints a quad
+/// of its own, whose bounds and radii are the real laid-out and styled root.
+fn root_fill() -> Hsla {
+    hsla(0.55, 0.6, 0.5, 1.0)
+}
+
+/// Root view: one `Checkbox` or `Radio` whose root is exactly `CONTROL_W` by
+/// `CONTROL_H` at `CONTROL_PAD`, filled with [`root_fill`], and nothing else.
+struct ControlHost {
+    control: Control,
+}
+
+impl Render for ControlHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let host = div().p(px(CONTROL_PAD));
+        match self.control {
+            Control::Checkbox => host.child(
+                Checkbox::new("focus-ring-checkbox")
+                    .w(px(CONTROL_W))
+                    .h(px(CONTROL_H))
+                    .bg(root_fill()),
+            ),
+            Control::Radio => host.child(
+                Radio::new("focus-ring-radio")
+                    .w(px(CONTROL_W))
+                    .h(px(CONTROL_H))
+                    .bg(root_fill()),
+            ),
+        }
+    }
+}
+
 struct Harness {
     cx: HeadlessAppContext,
     window: AnyWindowHandle,
@@ -107,6 +156,11 @@ struct Harness {
 
 impl Harness {
     fn new(configure: fn(Button) -> Button) -> Self {
+        Self::open(RingHost { configure })
+    }
+
+    /// A harness around any host view; `new` is this with the `Button` host.
+    fn open<V: Render + 'static>(host: V) -> Self {
         let quads = Arc::new(Mutex::new(Vec::new()));
         let recorder_quads = quads.clone();
         let mut cx = HeadlessAppContext::with_platform(
@@ -121,9 +175,7 @@ impl Harness {
         cx.update(crate::init);
 
         let window = cx
-            .open_window(size(px(200.), px(100.)), move |_, cx| {
-                cx.new(|_| RingHost { configure })
-            })
+            .open_window(size(px(200.), px(100.)), move |_, cx| cx.new(|_| host))
             .unwrap();
 
         let mut harness = Self {
@@ -545,40 +597,92 @@ fn paint(quad: &Quad) -> String {
     )
 }
 
-/// Signed distance from `p` to a rounded rectangle, negative inside.
-fn rounded_rect_sdf(p: (f32, f32), e: Edges4, radius: f32) -> f32 {
+/// Corner radii as `[top_left, top_right, bottom_right, bottom_left]`, in device
+/// pixels. The order is clockwise from the top left, and every helper below uses it.
+type Radii4 = [f32; 4];
+
+fn radii(corners: &Corners<ScaledPixels>) -> Radii4 {
+    [
+        corners.top_left.0,
+        corners.top_right.0,
+        corners.bottom_right.0,
+        corners.bottom_left.0,
+    ]
+}
+
+/// Signed distance from `p` to a rounded rectangle with a radius per corner,
+/// negative inside. The corner is the one in the quadrant of `p`.
+fn rounded_rect_sdf(p: (f32, f32), e: Edges4, radii: Radii4) -> f32 {
     let (cx, cy) = ((e[0] + e[2]) / 2., (e[1] + e[3]) / 2.);
     let (hx, hy) = ((e[2] - e[0]) / 2., (e[3] - e[1]) / 2.);
+    let radius = match (p.0 >= cx, p.1 >= cy) {
+        (false, false) => radii[0],
+        (true, false) => radii[1],
+        (true, true) => radii[2],
+        (false, true) => radii[3],
+    };
     let qx = (p.0 - cx).abs() - hx + radius;
     let qy = (p.1 - cy).abs() - hy + radius;
     qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - radius
 }
 
-/// Points along the outline of a rounded rectangle: the four corner arcs and
-/// the four straight edges.
-fn outline(e: Edges4, radius: f32) -> Vec<(f32, f32)> {
-    const STEPS: usize = 64;
-    let r = radius.min((e[2] - e[0]) / 2.).min((e[3] - e[1]) / 2.);
-    let mut points = Vec::new();
+/// Points along the outline of a rounded rectangle with a radius per corner: the
+/// four corner arcs first (a square corner contributes its one corner point,
+/// repeated), then the four straight edges. `ARC_POINTS` points per corner.
+const ARC_POINTS: usize = 65;
+
+fn outline(e: Edges4, radii: Radii4) -> Vec<(f32, f32)> {
+    let steps = ARC_POINTS - 1;
+    let limit = ((e[2] - e[0]) / 2.).min((e[3] - e[1]) / 2.);
+    let r = radii.map(|v| v.min(limit));
     let arcs = [
-        (e[0] + r, e[1] + r, 180.),
-        (e[2] - r, e[1] + r, 270.),
-        (e[2] - r, e[3] - r, 0.),
-        (e[0] + r, e[3] - r, 90.),
+        (e[0] + r[0], e[1] + r[0], 180., r[0]),
+        (e[2] - r[1], e[1] + r[1], 270., r[1]),
+        (e[2] - r[2], e[3] - r[2], 0., r[2]),
+        (e[0] + r[3], e[3] - r[3], 90., r[3]),
     ];
-    for (cx, cy, start) in arcs {
-        for i in 0..=STEPS {
-            let angle = (start + 90. * i as f32 / STEPS as f32).to_radians();
-            points.push((cx + r * angle.cos(), cy + r * angle.sin()));
+    let mut points = Vec::new();
+    for (cx, cy, start, radius) in arcs {
+        for i in 0..=steps {
+            let angle = (start + 90. * i as f32 / steps as f32).to_radians();
+            points.push((cx + radius * angle.cos(), cy + radius * angle.sin()));
         }
     }
-    for i in 0..=STEPS {
-        let t = i as f32 / STEPS as f32;
-        let x = e[0] + r + t * (e[2] - e[0] - 2. * r);
-        let y = e[1] + r + t * (e[3] - e[1] - 2. * r);
-        points.extend([(x, e[1]), (x, e[3]), (e[0], y), (e[2], y)]);
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let top = e[0] + r[0] + t * (e[2] - r[1] - (e[0] + r[0]));
+        let bottom = e[0] + r[3] + t * (e[2] - r[2] - (e[0] + r[3]));
+        let left = e[1] + r[0] + t * (e[3] - r[3] - (e[1] + r[0]));
+        let right = e[1] + r[1] + t * (e[3] - r[2] - (e[1] + r[1]));
+        points.extend([(top, e[1]), (bottom, e[3]), (e[0], left), (e[2], right)]);
     }
     points
+}
+
+/// The least and the most of the gaps `outline(control)` leaves to the ring's inner
+/// outline, per corner arc and over the straight edges. Each is the distance from a
+/// point of the control's outline to the nearest point of the ring's inner edge.
+struct Gaps {
+    corners: [(f32, f32); 4],
+    edges: (f32, f32),
+}
+
+fn gaps(control: Edges4, control_radii: Radii4, inner: Edges4, inner_radii: Radii4) -> Gaps {
+    let distances: Vec<f32> = outline(control, control_radii)
+        .into_iter()
+        .map(|p| -rounded_rect_sdf(p, inner, inner_radii))
+        .collect();
+    let span = |points: &[f32]| {
+        (
+            points.iter().cloned().fold(f32::MAX, f32::min),
+            points.iter().cloned().fold(f32::MIN, f32::max),
+        )
+    };
+    let corner = |i: usize| span(&distances[i * ARC_POINTS..(i + 1) * ARC_POINTS]);
+    Gaps {
+        corners: [corner(0), corner(1), corner(2), corner(3)],
+        edges: span(&distances[4 * ARC_POINTS..]),
+    }
 }
 
 impl Harness {
@@ -601,17 +705,40 @@ impl Harness {
     }
 }
 
-/// The control's own outer edges and corner radius, taken from the stock ring
+/// The control's own outer edges and corner radii, taken from the stock ring
 /// (offset 0), which hugs the control: the ring is the control outset by its
-/// width, and its outer corner is the control's radius plus that width.
-fn control_from_stock_ring(harness: &mut Harness) -> (Edges4, f32) {
+/// width, and each outer corner is the control's radius plus that width, square
+/// corners included.
+fn control_from_stock_ring(harness: &mut Harness) -> (Edges4, Radii4) {
     let s = harness.scale_factor();
     harness.set_offset(0.);
     let ring = harness.single_ring();
     (
         outset(edges(&ring), -RING_WIDTH * s),
-        ring.corner_radii.top_left.0 - RING_WIDTH * s,
+        radii(&ring.corner_radii).map(|v| v - RING_WIDTH * s),
     )
+}
+
+/// A control's configurations by corner: every corner rounded at each stock size,
+/// every corner square, and two square corners opposite two rounded ones.
+const CORNERS: [(&str, fn(Button) -> Button); 6] = [
+    ("medium", |b| b),
+    ("small", |b| b.rounded(ButtonRounded::Small)),
+    ("large", |b| b.rounded(ButtonRounded::Large)),
+    ("ten px", |b| b.rounded(px(10.))),
+    ("square", |b| b.rounded(ButtonRounded::None)),
+    ("mixed", |b| b.rounded_tl(px(0.)).rounded_br(px(0.))),
+];
+
+/// The ring radius a corner of control radius `v` gets at `offset`, all in device
+/// pixels: concentric for a rounded corner, the stock ring width alone for a
+/// square one.
+fn expected_ring_radius(v: f32, offset: f32, scale: f32) -> f32 {
+    if v > 0. {
+        v + (offset + RING_WIDTH) * scale
+    } else {
+        RING_WIDTH * scale
+    }
 }
 
 #[test]
@@ -694,40 +821,50 @@ fn offset_of_two_puts_the_ring_two_pixels_out_with_nothing_painted_in_the_gap() 
     }
 }
 
+/// Every variant and every corner configuration, with the gap measured against
+/// the ring's inner edge: exactly the offset on every straight edge and on every
+/// corner, rounded or square. (The ring used to leave `offset * sqrt(2)` at a
+/// rounded corner, because its radius ignored the offset; that oracle is gone.)
 #[test]
-fn gap_is_at_least_the_offset_on_every_edge_and_corner() {
-    for (name, configure) in VARIANTS {
+fn gap_equals_the_offset_on_every_edge_and_corner() {
+    let configurations: Vec<(String, fn(Button) -> Button)> = VARIANTS
+        .iter()
+        .map(|(n, c)| (format!("variant {n}"), *c))
+        .chain(CORNERS.iter().map(|(n, c)| (format!("corners {n}"), *c)))
+        .collect();
+    for (name, configure) in configurations {
         for offset in [0., 1., 2., 4.] {
             let mut harness = Harness::new(configure);
             let s = harness.scale_factor();
             harness.focus();
-            let (control, control_radius) = control_from_stock_ring(&mut harness);
+            let (control, control_radii) = control_from_stock_ring(&mut harness);
 
             harness.set_offset(offset);
             let ring = harness.single_ring();
             let inner = outset(edges(&ring), -RING_WIDTH * s);
-            let inner_radius = ring.corner_radii.top_left.0 - RING_WIDTH * s;
+            let inner_radii = radii(&ring.corner_radii).map(|v| v - RING_WIDTH * s);
 
-            // Distance from every point of the control's outline to the ring's
-            // inner outline: the least of them is the visible gap.
-            let gaps: Vec<f32> = outline(control, control_radius)
-                .into_iter()
-                .map(|p| -rounded_rect_sdf(p, inner, inner_radius))
-                .collect();
-            let least = gaps.iter().cloned().fold(f32::MAX, f32::min);
-            let most = gaps.iter().cloned().fold(f32::MIN, f32::max);
+            let measured = gaps(control, control_radii, inner, inner_radii);
+            let want = offset * s;
+            let (least, most) = measured.edges;
             assert!(
-                least >= offset * s - 0.02,
-                "{name} offset {offset}: gap {least} device px is under {}",
-                offset * s
+                least >= want - 0.02,
+                "{name} offset {offset}: edge gap {least} device px is under {want}"
             );
-            // The helper rounds the ring's corner at the control's radius plus
-            // the ring width, not plus the offset, so the gap opens toward the
-            // corners: at most offset * sqrt(2) on the diagonal.
             assert!(
-                most <= offset * s * std::f32::consts::SQRT_2 + 0.05,
-                "{name} offset {offset}: corner gap {most} device px is wider than the diagonal"
+                most <= want + 0.02,
+                "{name} offset {offset}: edge gap {most} device px is over {want}"
             );
+            for (i, (least, most)) in measured.corners.into_iter().enumerate() {
+                assert!(
+                    least >= want - 0.02,
+                    "{name} offset {offset}: corner {i} gap {least} device px is under {want}"
+                );
+                assert!(
+                    most <= want + 0.02,
+                    "{name} offset {offset}: corner {i} gap {most} device px is over {want}"
+                );
+            }
         }
     }
 }
@@ -964,4 +1101,280 @@ fn schema_exposes_the_offset_and_the_checked_in_file_matches() {
     legacy.as_object_mut().unwrap().remove("focus_ring_offset");
     let back: Theme = serde_json::from_value(legacy).unwrap();
     assert_eq!(back.focus_ring_offset, px(0.));
+}
+
+// ---------------------------------------------------------------------------
+// Concentric corners: the ring's corner radius is the control's radius plus the
+// offset plus the ring width on every rounded corner, and the stock radius plus
+// the ring width alone on a square one. At offset 0 the two agree, so the stock
+// ring is untouched.
+// ---------------------------------------------------------------------------
+
+/// The painted quad with the largest area: the control's own quad in an
+/// unfocused frame.
+fn largest_quad(quads: &[Quad]) -> Quad {
+    let area = |q: &Quad| q.bounds.size.width.0 * q.bounds.size.height.0;
+    quads
+        .iter()
+        .copied()
+        .max_by(|a, b| area(a).total_cmp(&area(b)))
+        .expect("the control painted no quad")
+}
+
+fn assert_radii(what: &str, got: Radii4, want: Radii4) {
+    for (i, (g, w)) in got.iter().zip(want.iter()).enumerate() {
+        assert!(
+            (g - w).abs() < 0.01,
+            "{what}: corner {i} radius {g} differs from {w} (all: {got:?} vs {want:?})"
+        );
+    }
+}
+
+#[test]
+fn ring_corner_radius_is_concentric_for_every_rounded_corner() {
+    for (name, configure) in CORNERS {
+        for offset in [0., 1., 2., 4.] {
+            let mut harness = Harness::new(configure);
+            let s = harness.scale_factor();
+            // The default variant paints a quad of its own, so the control's radii are
+            // what was painted, not something derived from the ring under test.
+            let control = largest_quad(&harness.draw());
+            let control_radii = radii(&control.corner_radii);
+            match name {
+                "square" => assert!(control_radii.iter().all(|v| *v == 0.), "{name}: fixture"),
+                "mixed" => assert!(
+                    control_radii[0] == 0.
+                        && control_radii[2] == 0.
+                        && control_radii[1] > 0.
+                        && control_radii[3] > 0.,
+                    "{name}: fixture is not two square and two rounded corners: {control_radii:?}"
+                ),
+                _ => assert!(control_radii.iter().all(|v| *v > 0.), "{name}: fixture"),
+            }
+
+            harness.focus();
+            harness.set_offset(offset);
+            let ring = harness.single_ring();
+            assert_radii(
+                &format!("corners {name} offset {offset}"),
+                radii(&ring.corner_radii),
+                control_radii.map(|v| expected_ring_radius(v, offset, s)),
+            );
+        }
+    }
+}
+
+#[test]
+fn square_corners_keep_the_stock_ring_radius_at_every_offset() {
+    for (name, configure) in [CORNERS[4], CORNERS[5]] {
+        let mut harness = Harness::new(configure);
+        let s = harness.scale_factor();
+        let control_radii = radii(&largest_quad(&harness.draw()).corner_radii);
+        harness.focus();
+        harness.set_offset(0.);
+        let stock = radii(&harness.single_ring().corner_radii);
+
+        for offset in [0., 2., 4.] {
+            harness.set_offset(offset);
+            let got = radii(&harness.single_ring().corner_radii);
+            for i in 0..4 {
+                if control_radii[i] == 0. {
+                    // The old outer radius: the ring width alone, whatever the offset.
+                    assert!(
+                        (got[i] - RING_WIDTH * s).abs() < 0.01 && (got[i] - stock[i]).abs() < 0.01,
+                        "{name} offset {offset}: square corner {i} ring radius {} must stay {}",
+                        got[i],
+                        RING_WIDTH * s
+                    );
+                } else {
+                    assert!(
+                        (got[i] - (stock[i] + offset * s)).abs() < 0.01,
+                        "{name} offset {offset}: rounded corner {i} ring radius {} must be the stock {} plus the offset",
+                        got[i],
+                        stock[i]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn offset_zero_radii_match_the_stock_golden_values() {
+    // Written out by hand from the helper as it was before the offset existed: the ring's
+    // corner radius was the control's radius plus the 1.5px ring width, square corners
+    // included. These are not recomputed from the code under test.
+    let cases: [(&str, fn(Button) -> Button, f32); 5] = [
+        ("medium", |b| b, 6. + 1.5),
+        ("small", |b| b.rounded(ButtonRounded::Small), 3. + 1.5),
+        ("large", |b| b.rounded(ButtonRounded::Large), 12. + 1.5),
+        ("ten px", |b| b.rounded(px(10.)), 10. + 1.5),
+        ("square", |b| b.rounded(ButtonRounded::None), 0. + 1.5),
+    ];
+    for (name, configure, logical) in cases {
+        let mut harness = Harness::new(configure);
+        let s = harness.scale_factor();
+        assert_eq!(
+            harness.cx.update(|cx| cx.theme().radius),
+            px(6.),
+            "the golden values assume the stock theme radius"
+        );
+        let control = largest_quad(&harness.draw());
+        harness.focus();
+        let ring = harness.single_ring();
+
+        assert_radii(
+            &format!("{name}: stock golden ring radius {logical}px"),
+            radii(&ring.corner_radii),
+            [logical * s; 4],
+        );
+        assert_edges(
+            &format!("{name}: stock ring bounds"),
+            edges(&ring),
+            outset(edges(&control), RING_WIDTH * s),
+        );
+    }
+}
+
+#[test]
+fn ring_corners_follow_live_offset_changes_and_resets() {
+    let mut harness = Harness::new(|button| button.rounded_tl(px(0.)).rounded_br(px(0.)));
+    let s = harness.scale_factor();
+    let control_radii = radii(&largest_quad(&harness.draw()).corner_radii);
+    assert!(control_radii[0] == 0. && control_radii[1] > 0., "fixture");
+    harness.focus();
+
+    let check = |harness: &mut Harness, what: &str, offset: f32| {
+        assert_eq!(harness.stored_offset(), offset, "{what}: stored offset");
+        assert_radii(
+            what,
+            radii(&harness.single_ring().corner_radii),
+            control_radii.map(|v| expected_ring_radius(v, offset, s)),
+        );
+    };
+
+    // Programmatic route.
+    check(&mut harness, "stock", 0.);
+    harness.set_offset(2.);
+    check(&mut harness, "set to 2", 2.);
+    harness.set_offset(0.);
+    check(&mut harness, "set back to 0", 0.);
+
+    // Config route: a theme that sets it, then one that does not.
+    harness.apply_config_with("dark", serde_json::json!({}), Some(serde_json::json!(3)));
+    check(&mut harness, "config 3", 3.);
+    harness.apply_config_with("dark", serde_json::json!({}), None);
+    check(&mut harness, "config removed", 0.);
+
+    // The real dark -> light switch must not carry the dark theme's gap over.
+    harness.apply_config_with("dark", serde_json::json!({}), Some(serde_json::json!(2)));
+    check(&mut harness, "dark config 2", 2.);
+    harness
+        .cx
+        .update(|cx| Theme::change(ThemeMode::Light, None, cx));
+    check(&mut harness, "after dark to light", 0.);
+
+    // Focus behavior is unchanged: blurred draws no ring at any offset, and a disabled
+    // button never takes focus.
+    harness.set_offset(2.);
+    harness.blur();
+    let quads = harness.draw();
+    assert!(harness.ring_quads(&quads).is_empty(), "blurred");
+    let mut disabled = Harness::new(|button| button.disabled(true));
+    disabled.set_offset(2.);
+    assert!(!disabled.try_focus(), "disabled took focus");
+    let quads = disabled.draw();
+    assert!(disabled.ring_quads(&quads).is_empty(), "disabled");
+}
+
+/// Checkbox and Radio mount their ring through the same helper with a fixed 2px
+/// margin, on a label row rounded at half the theme radius. Their ring keeps its
+/// edges and gains the concentric corner: the corner radius grows by exactly the 2px
+/// margin. This pins that impact. The root is given an opaque fill through the
+/// ordinary `Styled::bg`, so it paints a quad of its own: the unfocused frame's root
+/// quad is the actual laid-out, styled and painted root, and the expected ring is
+/// measured against it, never against the ring itself. The fixture size and origin
+/// are asserted on that quad independently.
+#[test]
+fn checkbox_and_radio_rings_keep_their_edges_and_become_concentric() {
+    for (name, control) in [("checkbox", Control::Checkbox), ("radio", Control::Radio)] {
+        let mut harness = Harness::open(ControlHost { control });
+        let s = harness.scale_factor();
+
+        // The actual root: the one quad painted with the root fill.
+        let unfocused = harness.draw();
+        let want_fill = format!("{:?}", gpui::Background::from(root_fill()));
+        let roots: Vec<Quad> = unfocused
+            .iter()
+            .copied()
+            .filter(|quad| format!("{:?}", quad.background) == want_fill)
+            .collect();
+        assert_eq!(
+            roots.len(),
+            1,
+            "{name}: expected exactly one root quad, painted: {unfocused:#?}"
+        );
+        let root = edges(&roots[0]);
+        // The fixture, checked against what was actually laid out: the root is the
+        // configured size, mounted at the host padding.
+        assert_edges(
+            &format!("{name}: mounted root"),
+            root,
+            [
+                CONTROL_PAD * s,
+                CONTROL_PAD * s,
+                (CONTROL_PAD + CONTROL_W) * s,
+                (CONTROL_PAD + CONTROL_H) * s,
+            ],
+        );
+        // Both roots are `.rounded(theme.radius * 0.5)`: the configured radius, and the
+        // radius the root quad was actually painted with.
+        let configured = harness.cx.update(|cx| cx.theme().radius.as_f32()) * 0.5 * s;
+        assert!(configured > 0., "{name}: fixture needs a rounded root");
+        let root_radii = radii(&roots[0].corner_radii);
+        assert_radii(&format!("{name}: root"), root_radii, [configured; 4]);
+
+        harness.focus();
+        let ring = harness.single_ring();
+        let margin = 2.;
+        assert_edges(
+            &format!("{name}: ring edges are the root outset by margin + width"),
+            edges(&ring),
+            outset(root, (margin + RING_WIDTH) * s),
+        );
+        let stock_before = root_radii[0] + RING_WIDTH * s;
+        assert_radii(
+            &format!("{name}: concentric ring radius"),
+            radii(&ring.corner_radii),
+            root_radii.map(|v| v + (margin + RING_WIDTH) * s),
+        );
+        assert!(
+            (radii(&ring.corner_radii)[0] - stock_before - margin * s).abs() < 0.01,
+            "{name}: the corner radius grows by exactly the 2px margin over the old {stock_before}"
+        );
+
+        // The gap is the margin all the way round, corners included.
+        let inner = outset(edges(&ring), -RING_WIDTH * s);
+        let inner_radii = radii(&ring.corner_radii).map(|v| v - RING_WIDTH * s);
+        let measured = gaps(root, root_radii, inner, inner_radii);
+        for (i, (least, most)) in measured.corners.into_iter().enumerate() {
+            assert!(
+                (least - margin * s).abs() < 0.02 && (most - margin * s).abs() < 0.02,
+                "{name}: corner {i} gap {least}..{most} device px is not {}",
+                margin * s
+            );
+        }
+        assert!(
+            (measured.edges.0 - margin * s).abs() < 0.02
+                && (measured.edges.1 - margin * s).abs() < 0.02,
+            "{name}: edge gap {:?} device px is not {}",
+            measured.edges,
+            margin * s
+        );
+
+        // Their margin is fixed: the theme offset belongs to Button and changes nothing here.
+        harness.set_offset(4.);
+        let after = harness.single_ring();
+        assert_eq!(geometry(&after), geometry(&ring), "{name}: theme offset");
+    }
 }

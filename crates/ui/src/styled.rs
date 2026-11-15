@@ -593,7 +593,10 @@ impl<T: ParentElement + Styled + Sized> FocusableExt<T> for T {
                 .unwrap_or_default(),
         };
 
-        // Update the radius based on element's corner radii and the ring border width.
+        // The ring's corner radius, per corner. A rounded corner takes the margin on top of
+        // the ring width, so the ring stays concentric with the control and the gap is
+        // `margins` all the way round. A square corner keeps the stock ring width alone,
+        // as does any corner when `margins` is 0.
         let radius = Corners::<Pixels> {
             top_left: style
                 .corner_radii
@@ -616,7 +619,13 @@ impl<T: ParentElement + Styled + Sized> FocusableExt<T> for T {
                 .map(|v| v.to_pixels(rem_size))
                 .unwrap_or_default(),
         }
-        .map(|v| *v + RING_BORDER_WIDTH);
+        .map(|v| {
+            if *v > Pixels::ZERO {
+                *v + margins + RING_BORDER_WIDTH
+            } else {
+                *v + RING_BORDER_WIDTH
+            }
+        });
 
         let mut inner_style = StyleRefinement::default();
         inner_style.corner_radii.top_left = Some(radius.top_left.into());
