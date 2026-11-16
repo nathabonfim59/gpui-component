@@ -1833,7 +1833,7 @@ impl Element for TextElement {
         let (display_text, text_color) = if is_empty {
             (
                 &Rope::from(placeholder.as_str()),
-                dim(cx.theme().muted_foreground),
+                dim(cx.theme().input_placeholder_color()),
             )
         } else if state.masked {
             (

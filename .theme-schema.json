@@ -246,6 +246,10 @@
           "description": "Border color for inputs such as Input, Select, etc.",
           "type": ["string", "null"]
         },
+        "input.placeholder": {
+          "description": "Color of the placeholder text of inputs such as Input, alpha included. When unset the placeholder is drawn with `muted_foreground`.",
+          "type": ["string", "null"]
+        },
         "link": {
           "description": "Link text color.",
           "type": ["string", "null"]

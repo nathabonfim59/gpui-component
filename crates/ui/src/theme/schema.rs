@@ -262,6 +262,10 @@ pub struct ThemeConfigColors {
     /// Border color for inputs such as Input, Select, etc.
     #[serde(rename = "input.border")]
     pub input: Option<SharedString>,
+    /// Color of the placeholder text of inputs such as Input, alpha included. When unset the
+    /// placeholder is drawn with `muted_foreground`.
+    #[serde(rename = "input.placeholder")]
+    pub input_placeholder: Option<SharedString>,
     /// Link text color.
     #[serde(rename = "link")]
     pub link: Option<SharedString>,
@@ -820,6 +824,12 @@ impl ThemeColor {
         // so a theme switch never inherits the previous theme's ring.
         self.focus_ring = colors
             .focus_ring
+            .as_deref()
+            .and_then(|value| try_parse_color(value).ok());
+        // Unset keeps the stock placeholder (`Theme::input_placeholder_color`). Always reset
+        // so a theme switch never inherits the previous theme's placeholder.
+        self.input_placeholder = colors
+            .input_placeholder
             .as_deref()
             .and_then(|value| try_parse_color(value).ok());
         apply_background_color!(scrollbar, fallback = tokens.background);

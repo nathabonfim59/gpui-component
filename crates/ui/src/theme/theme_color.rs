@@ -173,6 +173,13 @@ pub struct ThemeColor {
     pub info_hover: Hsla,
     /// Border color for inputs such as Input, Select, etc.
     pub input: Hsla,
+    /// Optional color of the placeholder text of inputs such as Input.
+    ///
+    /// `None` keeps the stock placeholder: `muted_foreground`. Set it to supply the exact color,
+    /// alpha included, so a placeholder can reach a stronger contrast than muted text. Read it through
+    /// [`Theme::input_placeholder_color`](crate::Theme::input_placeholder_color).
+    #[serde(default)]
+    pub input_placeholder: Option<Hsla>,
     /// Link text color.
     pub link: Hsla,
     /// Active link text color.

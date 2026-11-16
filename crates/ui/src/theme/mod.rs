@@ -215,6 +215,15 @@ impl Theme {
         self.focus_ring.unwrap_or_else(|| self.ring.alpha(0.2))
     }
 
+    /// Get the color of the placeholder text of an input, before any disabled dimming.
+    ///
+    /// Returns `input_placeholder` exactly as the theme sets it, alpha included, otherwise the
+    /// stock placeholder: `muted_foreground`.
+    #[inline]
+    pub fn input_placeholder_color(&self) -> Hsla {
+        self.input_placeholder.unwrap_or(self.muted_foreground)
+    }
+
     /// Get the input background color.
     ///
     /// For dark, use a transparent color mixed with the input border: `cx.theme().input`,

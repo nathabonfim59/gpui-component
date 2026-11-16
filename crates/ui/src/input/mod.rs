@@ -19,6 +19,8 @@ mod movement;
 mod multi_selection;
 mod number_input;
 mod otp_input;
+#[cfg(test)]
+mod placeholder_color_tests;
 pub(crate) mod popovers;
 mod rope_ext;
 mod search;
