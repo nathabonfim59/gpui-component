@@ -5,8 +5,8 @@ use crate::{
     icon::IconNamed, text::Text, tooltip::ComponentTooltip, v_flex,
 };
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _, px, relative, rems, svg,
 };
 
@@ -23,6 +23,7 @@ pub struct Checkbox {
     size: Size,
     tab_stop: bool,
     tab_index: isize,
+    unchecked_border: Option<Hsla>,
     on_click: Option<Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     tooltip: ComponentTooltip,
 }
@@ -42,6 +43,7 @@ impl Checkbox {
             on_click: None,
             tab_stop: true,
             tab_index: 0,
+            unchecked_border: None,
             tooltip: ComponentTooltip::default(),
         }
     }
@@ -81,6 +83,15 @@ impl Checkbox {
     /// Set the tab index for the checkbox, default is 0.
     pub fn tab_index(mut self, tab_index: isize) -> Self {
         self.tab_index = tab_index;
+        self
+    }
+
+    /// Set the border color of the box while it is unchecked, default is the theme's `input`.
+    ///
+    /// Only an unchecked, enabled box takes it: a checked box keeps the `primary` border and a
+    /// disabled one is drawn exactly as it is without this.
+    pub fn unchecked_border(mut self, color: impl Into<Hsla>) -> Self {
+        self.unchecked_border = Some(color.into());
         self
     }
 
@@ -186,8 +197,10 @@ impl RenderOnce for Checkbox {
 
         let border_color = if checked {
             cx.theme().primary
-        } else {
+        } else if self.disabled {
             cx.theme().input
+        } else {
+            self.unchecked_border.unwrap_or(cx.theme().input)
         };
         let color = if self.disabled {
             border_color.opacity(0.5)
@@ -296,3 +309,6 @@ impl RenderOnce for Checkbox {
         )
     }
 }
+
+#[cfg(test)]
+mod unchecked_border_tests;
