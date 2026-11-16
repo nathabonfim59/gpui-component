@@ -9,6 +9,8 @@ mod display_map;
 mod edit_log;
 mod editing;
 mod element;
+#[cfg(test)]
+mod focused_border_tests;
 mod gutter_marker;
 mod indent;
 mod input;

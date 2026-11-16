@@ -159,6 +159,12 @@ pub trait StyledExt: Styled + Sized {
 
     /// Render a border with a width of 1px, color ring color
     ///
+    /// The color is `Theme::focus_ring` when the theme sets one, used exactly
+    /// (alpha included, no further dimming): the same optional keyboard focus
+    /// indicator the controls' focus ring reads, so a field's focused edge and
+    /// a button's ring can be given one color. When it is `None`, the stock
+    /// color below, unchanged.
+    ///
     /// Held back off the full `ring`. That token is `neutral-950` on a light
     /// theme and `neutral-300` on a dark one — near-black or near-white — so a
     /// focused field drew the single highest-contrast line anywhere in the
@@ -169,7 +175,11 @@ pub trait StyledExt: Styled + Sized {
     /// field jumping to the front of the window.
     #[inline]
     fn focused_border(self, cx: &App) -> Self {
-        self.border_1().border_color(cx.theme().ring.opacity(0.5))
+        let color = cx
+            .theme()
+            .focus_ring
+            .unwrap_or_else(|| cx.theme().ring.opacity(0.5));
+        self.border_1().border_color(color)
     }
 
     font_weight!(font_thin, THIN);
