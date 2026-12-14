@@ -14,8 +14,7 @@
 use std::ops::Range;
 
 use gpui::{
-    App, ClipboardItem, Context, Entity, KeyBinding, MouseButton, MouseDownEvent, Pixels, Window,
-    actions,
+    App, ClipboardItem, Context, Entity, MouseButton, MouseDownEvent, Pixels, Window, actions,
 };
 use ropey::Rope;
 
@@ -54,24 +53,26 @@ actions!(
 
 pub(super) fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-d", SelectNextOccurrence, Some(CONTEXT)),
-        KeyBinding::new("secondary-shift-l", SelectAllOccurrences, Some(CONTEXT)),
-        KeyBinding::new("secondary-alt-up", AddCursorAbove, Some(CONTEXT)),
-        KeyBinding::new("secondary-alt-down", AddCursorBelow, Some(CONTEXT)),
+        crate::key_binding("secondary-d", SelectNextOccurrence, Some(CONTEXT), cx),
+        crate::key_binding("secondary-shift-l", SelectAllOccurrences, Some(CONTEXT), cx),
+        crate::key_binding("secondary-alt-up", AddCursorAbove, Some(CONTEXT), cx),
+        crate::key_binding("secondary-alt-down", AddCursorBelow, Some(CONTEXT), cx),
         // A chord: only in the code editor, so ⌘K alone keeps its meaning in
         // every other field.
-        KeyBinding::new(
+        crate::key_binding(
             "secondary-k secondary-d",
             SkipOccurrence,
             Some(super::editing::CODE_EDITOR_CONTEXT),
+            cx,
         ),
-        KeyBinding::new("secondary-alt-shift-up", ColumnSelectUp, Some(CONTEXT)),
-        KeyBinding::new("secondary-alt-shift-down", ColumnSelectDown, Some(CONTEXT)),
-        KeyBinding::new("secondary-alt-shift-left", ColumnSelectLeft, Some(CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding("secondary-alt-shift-up", ColumnSelectUp, Some(CONTEXT), cx),
+        crate::key_binding("secondary-alt-shift-down", ColumnSelectDown, Some(CONTEXT), cx),
+        crate::key_binding("secondary-alt-shift-left", ColumnSelectLeft, Some(CONTEXT), cx),
+        crate::key_binding(
             "secondary-alt-shift-right",
             ColumnSelectRight,
             Some(CONTEXT),
+            cx,
         ),
     ]);
 }

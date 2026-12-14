@@ -101,6 +101,29 @@ pub use window_ext::WindowExt;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+/// Construct a [`gpui::KeyBinding`] resolving `secondary-` against the host OS.
+pub(crate) fn key_binding(
+    keystrokes: &str,
+    action: impl gpui::Action,
+    context: Option<&str>,
+    cx: &App,
+) -> gpui::KeyBinding {
+    let context_predicate = context.map(|context| {
+        gpui::KeyBindingContextPredicate::parse(context)
+            .unwrap()
+            .into()
+    });
+    gpui::KeyBinding::load(
+        keystrokes,
+        Box::new(action),
+        context_predicate,
+        false,
+        None,
+        cx,
+    )
+    .unwrap()
+}
+
 /// Initialize the components.
 ///
 /// You must initialize the components at your application's entry point.

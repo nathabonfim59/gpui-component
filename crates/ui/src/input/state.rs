@@ -167,13 +167,14 @@ pub(crate) fn init(cx: &mut App) {
             },
             Some(CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
             "secondary-enter",
             Enter {
                 secondary: true,
                 shift: false,
             },
             Some(CONTEXT),
+            cx,
         ),
         KeyBinding::new("escape", Escape, Some(CONTEXT)),
         KeyBinding::new("up", MoveUp, Some(CONTEXT)),

@@ -90,17 +90,17 @@ const AUTO_CLOSE_BEFORE: &str = ";:.,=}])> \t\r\n";
 pub(crate) fn init(cx: &mut App) {
     let context = Some(CODE_EDITOR_CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("secondary-/", ToggleLineComment, context),
+        crate::key_binding("secondary-/", ToggleLineComment, context, cx),
         KeyBinding::new("alt-shift-a", ToggleBlockComment, context),
         KeyBinding::new("alt-up", MoveLineUp, context),
         KeyBinding::new("alt-down", MoveLineDown, context),
         KeyBinding::new("alt-shift-up", CopyLineUp, context),
         KeyBinding::new("alt-shift-down", CopyLineDown, context),
-        KeyBinding::new("secondary-shift-k", DeleteLine, context),
-        KeyBinding::new("secondary-enter", InsertLineBelow, context),
-        KeyBinding::new("secondary-shift-enter", InsertLineAbove, context),
-        KeyBinding::new("secondary-l", SelectLine, context),
-        KeyBinding::new("secondary-shift-\\", MoveToMatchingBracket, context),
+        crate::key_binding("secondary-shift-k", DeleteLine, context, cx),
+        crate::key_binding("secondary-enter", InsertLineBelow, context, cx),
+        crate::key_binding("secondary-shift-enter", InsertLineAbove, context, cx),
+        crate::key_binding("secondary-l", SelectLine, context, cx),
+        crate::key_binding("secondary-shift-\\", MoveToMatchingBracket, context, cx),
     ]);
     // VS Code's ⌃J, which has no binding in the editor on macOS. Elsewhere
     // Ctrl+J is taken (VS Code's panel toggle), so it ships unbound there.
