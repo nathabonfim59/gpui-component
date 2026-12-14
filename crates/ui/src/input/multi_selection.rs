@@ -782,7 +782,7 @@ impl InputState {
             || event.button != MouseButton::Left
             || !event.modifiers.alt
             || event.modifiers.shift
-            || event.modifiers.secondary()
+            || event.modifiers.secondary(cx)
             || event.click_count != 1
         {
             return false;
@@ -1311,7 +1311,7 @@ impl InputState {
         let alt_shift = event.button == MouseButton::Left
             && event.modifiers.alt
             && event.modifiers.shift
-            && !event.modifiers.secondary();
+            && !event.modifiers.secondary(cx);
         let middle = event.button == MouseButton::Middle;
         if !alt_shift && !middle {
             return false;

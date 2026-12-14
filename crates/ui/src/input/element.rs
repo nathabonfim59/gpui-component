@@ -106,14 +106,6 @@ impl EditorScrollbar {
     }
 }
 
-impl IntoElement for EditorScrollbar {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for EditorScrollbar {
     type RequestLayoutState = ();
     type PrepaintState = Option<AnyElement>;
@@ -585,7 +577,7 @@ impl TextElement {
         range: Range<usize>,
         last_layout: &LastLayout,
         bounds: &Bounds<Pixels>,
-    ) -> Option<Path<Pixels>> {
+    ) -> Option<Path> {
         if range.is_empty() {
             return None;
         }
@@ -730,7 +722,7 @@ impl TextElement {
         last_layout: &LastLayout,
         bounds: &Bounds<Pixels>,
         cx: &mut App,
-    ) -> Vec<(Path<Pixels>, bool)> {
+    ) -> Vec<(Path, bool)> {
         let state = self.state.read(cx);
         let search_panel = state.search_panel.clone();
 
@@ -759,7 +751,7 @@ impl TextElement {
         last_layout: &LastLayout,
         bounds: &Bounds<Pixels>,
         cx: &mut App,
-    ) -> Option<Path<Pixels>> {
+    ) -> Option<Path> {
         let state = self.state.read(cx);
         let hover_popover = state.hover_popover.clone();
 
@@ -777,7 +769,7 @@ impl TextElement {
         last_layout: &LastLayout,
         bounds: &Bounds<Pixels>,
         _cx: &mut App,
-    ) -> Vec<(Path<Pixels>, Hsla)> {
+    ) -> Vec<(Path, Hsla)> {
         let mut paths = vec![];
         for (range, color) in document_colors.iter() {
             if let Some(path) = Self::layout_match_range(range.clone(), last_layout, bounds) {
@@ -794,7 +786,7 @@ impl TextElement {
         bounds: &mut Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Path<Pixels>> {
+    ) -> Option<Path> {
         let state = self.state.read(cx);
         if !state.focus_handle.is_focused(window) {
             return None;
@@ -835,7 +827,7 @@ impl TextElement {
         bounds: &Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (Vec<Path<Pixels>>, Vec<Bounds<Pixels>>) {
+    ) -> (Vec<Path>, Vec<Bounds<Pixels>>) {
         let state = self.state.read(cx);
         if state.extra_selections.is_empty() || !state.focus_handle.is_focused(window) {
             return (vec![], vec![]);
@@ -1517,23 +1509,23 @@ pub(super) struct PrepaintState {
     cursor_scroll_offset: Point<Pixels>,
     /// row index (zero based), no wrap, same line as the cursor.
     current_row: Option<usize>,
-    selection_path: Option<Path<Pixels>>,
+    selection_path: Option<Path>,
     /// Selection highlights of the extra cursors (multi-cursor).
-    extra_selection_paths: Vec<Path<Pixels>>,
+    extra_selection_paths: Vec<Path>,
     /// Carets of the extra cursors, already scrolled.
     extra_cursor_bounds: Vec<Bounds<Pixels>>,
     /// Buffer rows of the extra cursors, sorted: highlighted like the
     /// primary's `current_row`.
     extra_cursor_rows: Vec<usize>,
-    hover_highlight_path: Option<Path<Pixels>>,
-    search_match_paths: Vec<(Path<Pixels>, bool)>,
+    hover_highlight_path: Option<Path>,
+    search_match_paths: Vec<(Path, bool)>,
     /// The bracket next to the caret and its match.
-    bracket_match_paths: Vec<Path<Pixels>>,
-    document_color_paths: Vec<(Path<Pixels>, Hsla)>,
+    bracket_match_paths: Vec<Path>,
+    document_color_paths: Vec<(Path, Hsla)>,
     hover_definition_hitbox: Option<Hitbox>,
-    indent_guides_path: Option<Path<Pixels>>,
+    indent_guides_path: Option<Path>,
     /// The guide of the scope the caret is in, drawn over the others.
-    active_indent_guide_path: Option<Path<Pixels>>,
+    active_indent_guide_path: Option<Path>,
     bounds: Bounds<Pixels>,
     /// Fold icon layout data
     fold_icon_layout: FoldIconLayout,
@@ -1700,14 +1692,6 @@ impl TextElement {
                 cx,
             );
         });
-    }
-}
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

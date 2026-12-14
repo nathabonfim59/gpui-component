@@ -574,14 +574,6 @@ impl Root {
 /// container) still start a selection.
 pub(crate) struct TextSelectionController;
 
-impl IntoElement for TextSelectionController {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextSelectionController {
     type RequestLayoutState = ();
     type PrepaintState = ();
